@@ -1,0 +1,190 @@
+%YAML:1.0
+---
+# =============================================================================
+# CCTV edge AI – camera registry + models + rules
+# Coordinates (zones, lines, calibration) are normalised 0..1 (x = left->right,
+# y = top->bottom) so they work for any resolution / orientation.
+# Passwords are NEVER stored here: put them in an environment variable and give
+# its name in password_env.
+# =============================================================================
+
+runtime:
+  preview: 1                 # 1 = show an OpenCV window with boxes, 0 = headless
+  preview_width: 1280
+  preview_zones: 0           # 1 = draw zone outlines (red/blue) and counting lines (pink)
+  output_dir: "output"       # events-YYYYMMDD.jsonl, snapshots/, clips/
+  log_level: "info"          # debug | info | warn | error
+  offline_after_s: 10        # "camera offline / video loss" after this many seconds
+  clip_buffer_s: 30          # rolling in-memory buffer per camera (JPEG, downscaled)
+  clip_pre_s: 10
+  clip_post_s: 10
+  clip_fps: 5
+  clip_width: 960
+  clip_max_mb: 32            # hard cap per camera for the clip buffer
+  rtsp_transport: "tcp"      # tcp is more reliable than udp over Wi-Fi
+
+models:
+  # Person + vehicle detector, shared by every camera. Default: RF-DETR Nano
+  # (Apache-2.0) exported by scripts/export_models.py.
+  detector:
+    path: "models/detector.onnx"
+    format: "auto"           # auto | detr | yolo | yolov5 | yolo_e2e
+    provider: "cuda"         # tensorrt | cuda | dml | cpu  (falls back automatically)
+    conf: 0.35
+    nms_iou: 0.5
+    max_batch: 4             # used only when the model has a dynamic batch dim
+    classes: [ "person", "bicycle", "car", "motorcycle", "bus", "truck" ]
+
+  # Custom 2-class model (fire, smoke). Leave path empty until you have one
+  # (see README: training on D-Fire). Runs at fire_fps per camera.
+  # Current: rabahdev/fire-smoke-yolov8n (YOLOv8n on D-Fire, AGPL-3.0 – test
+  # only). Its class order is 0 = smoke, 1 = fire: keep labels in that order.
+  fire_smoke:
+    path: "models/fire_smoke.onnx"
+    format: "yolo"
+    provider: "cuda"
+    conf: 0.30
+    labels: [ "smoke", "fire" ]
+
+  # Weapon model, run only on person crops (each crop letterboxed to 640x640).
+  # Custom YOLOv8, output0 [1,7,8400] = 4 box values + 3 classes. Keep labels in the
+  # model's class order: 0 = gun, 1 = knife, 2 = bat.
+  weapon:
+    path: "models/weapon.onnx"
+    format: "yolo"
+    provider: "cuda"
+    conf: 0.50
+    nms_iou: 0.5
+    labels: [ "gun", "knife", "bat" ]
+
+analytics:
+  crowd_min_people: 6
+  crowd_sustain_s: 2         # crowd_limit alert: at least crowd_min_people for this many seconds
+  rush_count_increase: 0.5   # +50 % people within rush_window_s
+  rush_speed_factor: 1.8     # and mean speed 1.8x the learned baseline
+  rush_window_s: 3
+  density_warn: 4.0          # persons / m^2 (needs floor calibration)
+  density_critical: 6.0
+  density_sustain_s: 5
+  fire_window: 6             # fire seen in fire_hits of the last fire_window samples
+  fire_hits: 4
+  smoke_persist_s: 6
+  weapon_hits: 3
+  weapon_min_person_px: 100  # people shorter than this (px, in the frame) are not checked for weapons
+  weapon_crop_expand: 0.4    # person box grown by this share per side for the weapon model (bats and rifles stick out)
+  track_high: 0.5
+  track_low: 0.15
+  track_match_iou: 0.3
+  track_lost_s: 1.5
+
+# Per event type: minimum confidence and cooldown (no repeat for the same
+# camera + track/zone within cooldown_s). "default" applies to the rest.
+rules:
+  default:            { min_confidence: 0.0, cooldown_s: 60 }
+  fire:               { min_confidence: 0.30, cooldown_s: 120 }
+  smoke:              { min_confidence: 0.30, cooldown_s: 120 }
+  unauthorized_person: { min_confidence: 0.40, cooldown_s: 120 }
+  armed_intruder:     { min_confidence: 0.40, cooldown_s: 60 }
+  crowd_rush:         { min_confidence: 0.0,  cooldown_s: 60 }
+  stampede_risk:      { min_confidence: 0.0,  cooldown_s: 60 }
+
+cameras:
+  # ---------------------------------------------------------------------------
+  # TEST: phone 1 (Android, "IP Webcam" app -> Start server). Use the IP the
+  # app shows. MJPEG:  http://PHONE_IP:8080/video
+  #       RTSP (lower bandwidth): rtsp://PHONE_IP:8080/h264_ulaw.sdp
+  - id: "phone1"
+    name: "Phone 1"
+    source: "mobile"
+    adapter: "url"
+    url: "http://192.168.1.34:8080/video"   # IP Webcam; DroidCam would be http://192.168.1.34:4747/video
+    analysis_fps: 16
+    fire_fps: 4
+    enabled: 1
+    analytics: [ "intrusion", "crowd", "line_cross", "fire_smoke", "armed_intruder" ]
+    zones:
+      - name: "restricted"
+        type: "restricted"
+        schedule: "always"          # e.g. "20:00-06:00" for after-hours only
+        dwell_s: 3
+        points: [ 0.55, 0.30,  0.98, 0.30,  0.98, 0.98,  0.55, 0.98 ]
+      - name: "crowd"
+        type: "crowd"
+        points: [ 0.02, 0.02,  0.98, 0.02,  0.98, 0.98,  0.02, 0.98 ]
+    lines:
+      - name: "door"
+        points: [ 0.50, 0.05,  0.50, 0.95 ]
+        in_direction: "left"
+    # Optional: 4 floor points (normalised) and their real positions in metres,
+    # enables persons/m^2 for stampede risk.
+    # calibration:
+    #   image_points: [ 0.1, 0.9,  0.9, 0.9,  0.8, 0.5,  0.2, 0.5 ]
+    #   world_points: [ 0, 0,  4, 0,  4, 6,  0, 6 ]
+
+  # TEST: phone 2 (iPhone or Android with "DroidCam": http://PHONE_IP:4747/video)
+  - id: "phone2"
+    name: "Phone 2"
+    enabled: 0                      # set to 1 once the second phone's URL is filled in
+    source: "mobile"
+    adapter: "url"
+    url: "http://192.168.1.34:8080/video"
+    analysis_fps: 8
+    analytics: [ "intrusion", "crowd" ]
+    zones:
+      - name: "restricted"
+        type: "restricted"
+        schedule: "always"
+        dwell_s: 3
+        points: [ 0.05, 0.40,  0.50, 0.40,  0.50, 0.98,  0.05, 0.98 ]
+
+  # TEST: YouTube live stream or video. Needs yt-dlp:  pip install yt-dlp
+  # yt-dlp is run again on every reconnect, because stream links expire after ~6 h.
+  # Recorded (not live) videos are played at their own fps. Test use only: restreaming
+  # YouTube is against its terms of service.
+  - id: "youtube1"
+    name: "YouTube test"
+    enabled: 0                    # set to 1 to use it
+    source: "mobile"
+    adapter: "youtube"
+    url: "https://www.youtube.com/live/3nyPER2kzqk"
+    # ytdlp_path: "yt-dlp"                    # or the full path to yt-dlp.exe
+    # ytdlp_format: "bestvideo[height<=720]/best[height<=720]/best"  # lower height = less bandwidth/decode
+    analysis_fps: 8
+    fire_fps: 2
+    analytics: [ "intrusion", "crowd", "fire_smoke" ]
+    zones:
+      - name: "crowd"
+        type: "crowd"
+        points: [ 0.02, 0.02,  0.98, 0.02,  0.98, 0.98,  0.02, 0.98 ]
+
+  # ---------------------------------------------------------------------------
+  # PRODUCTION examples (enabled: 0). Set the password env var first, e.g.
+  #   $env:NVR_A_PASS = "..."      (PowerShell)
+  - id: "nvrA-ch1"
+    name: "Existing NVR ch1"
+    enabled: 0
+    source: "A"
+    adapter: "hikvision"           # hikvision | dahua | cpplus
+    host: "192.168.1.64"
+    port: 554
+    user: "ai_readonly"
+    password_env: "NVR_A_PASS"
+    channel: 1
+    stream: "sub"
+    analytics: [ "intrusion", "fire_smoke" ]
+
+  - id: "secureye-ch1"
+    name: "Secureye ch1"
+    enabled: 0
+    source: "B"
+    adapter: "secureye"
+    host: "192.168.1.80"
+    port: 554
+    user: "ai_readonly"
+    password_env: "NVR_B_PASS"
+    channel: 1
+    stream: "sub"
+    # Confirm on the NVR web page (Network -> RTSP/ONVIF); placeholders:
+    # {auth} {user} {pass} {host} {port} {ch} {stream} {stream01} {streamNum}
+    url_template: "rtsp://{auth}{host}:{port}/ch{ch}/{stream}"
+    analytics: [ "intrusion" ]

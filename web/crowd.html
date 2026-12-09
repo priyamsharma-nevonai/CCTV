@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crowd Monitor</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6ea; --accent:#2563eb; --warn:#dc2626; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 28px; background:var(--card); border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:10px 24px; flex-wrap:wrap; }
+  @media (max-width: 600px) { header p { flex-basis:100%; } main { padding:12px; } .counts { grid-template-columns: repeat(2, 1fr) !important; } }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:0; color:var(--muted); font-size:14px; flex:1; }
+  header a { font-size:14px; color:var(--accent); text-decoration:none; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:20px; padding:20px 28px; max-width:1400px; margin:auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .card h2 { margin:0 0 12px; font-size:15px; }
+  #drop { border:2px dashed #c5cbd3; border-radius:8px; padding:22px 12px; text-align:center; color:var(--muted); cursor:pointer; font-size:14px; }
+  #drop.over { border-color:var(--accent); background:#eef3ff; }
+  #drop b { color:var(--ink); }
+  .bar { height:6px; background:var(--line); border-radius:3px; margin-top:10px; overflow:hidden; display:none; }
+  .bar div { height:100%; width:0; background:var(--accent); }
+  label { display:block; font-size:14px; margin:16px 0 6px; }
+  input[type=number] { width:100px; padding:7px; font-size:15px; border:1px solid #c5cbd3; border-radius:6px; }
+  .buttons { display:flex; gap:10px; margin-top:18px; }
+  button { flex:1; padding:10px; font-size:15px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--ink); border-color:#c5cbd3; }
+  button:disabled { opacity:.45; cursor:default; }
+  .counts { display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-bottom:16px; }
+  .count { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; text-align:center; }
+  .count span { display:block; font-size:12px; color:var(--muted); letter-spacing:.05em; }
+  .count b { display:block; font-size:40px; line-height:1.15; font-variant-numeric: tabular-nums; }
+  .count.alert b { color:var(--warn); }
+  #status { font-size:14px; color:var(--muted); margin-top:14px; min-height:20px; }
+  #status.err { color:#b91c1c; }
+  .view { background:#111; border-radius:10px; min-height:360px; display:flex; align-items:center; justify-content:center; color:#888; font-size:14px; overflow:hidden; }
+  .view img { width:100%; display:block; }
+  .note { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5; }
+  .graph { margin-top:16px; }
+  .graph h2 { display:flex; justify-content:space-between; }
+  .graph h2 small { font-weight:400; color:var(--muted); font-size:12px; }
+  canvas { width:100%; height:180px; display:block; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { font-size:12px; color:var(--muted); font-weight:600; letter-spacing:.04em; }
+  td img { height:56px; border-radius:4px; cursor:zoom-in; display:block; }
+  .empty td { color:var(--muted); text-align:center; padding:18px; }
+  #banner { display:none; margin-bottom:16px; padding:16px 20px; border-radius:10px; background:#dc2626; color:#fff;
+            font-size:22px; font-weight:700; align-items:center; gap:14px; box-shadow:0 0 0 4px rgba(220,38,38,.25); }
+  #banner.on { display:flex; animation: pulse 1s infinite; }
+  #banner .sign { font-size:34px; line-height:1; }
+  #banner small { display:block; font-size:13px; font-weight:400; opacity:.9; }
+  @keyframes pulse { 50% { background:#991b1b; box-shadow:0 0 0 10px rgba(220,38,38,.15); } }
+  .check { display:flex; gap:8px; align-items:center; margin-top:12px; font-size:14px; }
+  #zoom { position:fixed; inset:0; background:rgba(0,0,0,.8); display:none; align-items:center; justify-content:center; cursor:zoom-out; }
+  #zoom img { max-width:92vw; max-height:92vh; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Crowd Monitor</h1>
+  <p>Upload a video, press Start, and see how many people are in view over time, and when it gets crowded.</p>
+  <a href="/">People Counter</a>
+  <a href="/plates">Plate Reader</a>
+  <a href="/weapons">Weapon Detector</a>
+  <a href="/fire">Fire &amp; Smoke</a>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Video</h2>
+    <div id="drop"><b>Click to choose a video</b><br>or drop it here<br><small>mp4, avi, mkv, mov</small></div>
+    <input type="file" id="file" accept="video/*,.mkv,.avi" hidden>
+    <div class="bar" id="bar"><div></div></div>
+    <div id="fileName" class="note"></div>
+
+    <h2 style="margin-top:20px">2. Crowd limit</h2>
+    <label for="limit">Alert when there are at least this many people:</label>
+    <input type="number" id="limit" min="2" max="500" value="5">
+    <div class="check"><input type="checkbox" id="sound" checked><span>Beep on alert</span></div>
+
+    <h2 style="margin-top:20px">or: live phone camera</h2>
+    <div class="note" style="margin-top:0">In the <b>IP Webcam</b> app tap <b>Start server</b> and type the address it shows
+      (phone and laptop on the same Wi-Fi):</div>
+    <input type="text" id="liveUrl" placeholder="http://192.168.1.34:8080"
+           style="width:100%; padding:8px; font-size:15px; border:1px solid #c5cbd3; border-radius:6px; margin-top:8px">
+    <button id="startLive" style="width:100%; margin-top:10px">Start live camera</button>
+
+    <div class="buttons">
+      <button id="start" disabled>Start</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+    </div>
+    <div id="status">Choose a video to begin.</div>
+    <p class="note">A red <b>CROWD ALERT</b> sign appears (on this page and on the video) while the count is at
+      or above the limit, and an alert is recorded with a snapshot once it has stayed there for 2 s. A new alert
+      comes after the count has been below the limit for 3 s. The whole picture is the crowd zone. <b>Now</b> is the number of people in view, updated every
+      second. <b>Time crowded</b> is how long the count was at or above the limit. A <b>crowd rush</b> alert is raised
+      when, with at least the limit in view, the count rises 50% within 3 s and people move 1.8&times; faster than
+      usual. Density (people per m&sup2;, stampede risk) needs the floor measured on a real camera, so it is not
+      used for an uploaded video. Very dense crowds (people hidden behind each other) are under-counted.</p>
+  </section>
+
+  <section>
+    <div id="banner"><span class="sign">&#9888;</span><div>CROWD ALERT: <span id="bNow">0</span> people
+      <small>At or above the limit of <span id="bLimit">5</span> people</small></div></div>
+    <div class="counts">
+      <div class="count" id="cNow"><span>NOW</span><b id="nNow">0</b></div>
+      <div class="count"><span>PEAK</span><b id="nPeak">0</b></div>
+      <div class="count"><span>AVERAGE</span><b id="nAvg">0</b></div>
+      <div class="count" id="cOver"><span>TIME CROWDED</span><b id="nOver">0 s</b></div>
+    </div>
+    <div class="view" id="view">The video with detections appears here.</div>
+    <div class="card graph">
+      <h2>People in view <small>one point per second &middot; red line = crowd limit</small></h2>
+      <canvas id="chart"></canvas>
+    </div>
+    <div class="card" style="margin-top:16px; padding:6px 8px">
+      <table>
+        <thead><tr><th>#</th><th>ALERT</th><th>DETAIL</th><th>TIME</th><th>SNAPSHOT</th></tr></thead>
+        <tbody id="alerts"><tr class="empty"><td colspan="5">No crowd alerts yet.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<div id="zoom"><img alt=""></div>
+<script>
+const $ = id => document.getElementById(id);
+let uploaded = null, polling = null, frameTimer = null, busy = false, series = [], shownAlerts = -1;
+
+function setStatus(text, err) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function limit() { return Math.max(2, parseInt($("limit").value) || 5); }
+
+// Alert sign + beep while the count is at or above the limit.
+let audio = null, alertOn = false, lastBeep = 0;
+function beep() {
+  if (!$("sound").checked) return;
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25].forEach(t => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.2, audio.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t + 0.2);
+      o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.2);
+    });
+  } catch (_) {}
+}
+function setAlert(now, on) {
+  $("bNow").textContent = now; $("bLimit").textContent = limit();
+  $("banner").classList.toggle("on", on);
+  document.title = on ? "\u26A0 CROWD ALERT (" + now + ")" : "Crowd Monitor";
+  if (on && (!alertOn || Date.now() - lastBeep > 5000)) { beep(); lastBeep = Date.now(); }
+  alertOn = on;
+}
+
+$("drop").onclick = () => $("file").click();
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
+$("file").onchange = () => { if ($("file").files[0]) upload($("file").files[0]); };
+$("zoom").onclick = () => { $("zoom").style.display = "none"; };
+$("limit").oninput = () => { show(series); };
+
+function upload(file) {
+  if (busy) return;
+  uploaded = null; $("start").disabled = true;
+  const bar = $("bar"), fill = bar.firstElementChild;
+  bar.style.display = "block"; fill.style.width = "0";
+  setStatus("Uploading " + file.name + " ...");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/upload");
+  xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+  xhr.upload.onprogress = e => { if (e.lengthComputable) fill.style.width = (100 * e.loaded / e.total) + "%"; };
+  xhr.onload = () => {
+    bar.style.display = "none";
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch (_) {}
+    if (xhr.status !== 200) { setStatus(r.error || "Upload failed", true); return; }
+    uploaded = r.file;
+    $("fileName").textContent = "Uploaded: " + file.name + " (" + (file.size / 1048576).toFixed(1) + " MB)";
+    $("start").disabled = false;
+    setStatus("Ready. Press Start.");
+  };
+  xhr.onerror = () => { bar.style.display = "none"; setStatus("Upload failed - is the server still running?", true); };
+  xhr.send(file);
+}
+
+$("start").onclick = async () => {
+  if (!uploaded) return;
+  if ($("sound").checked && !audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {} }
+  const r = await fetch("/start", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: uploaded, mode: "crowd", min_people: limit() }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { setStatus(j.error || "Could not start", true); return; }
+  series = []; shownAlerts = -1; show([]); showAlerts([]);
+  $("view").textContent = "Loading the model...";
+  setBusy(true);
+  poll();
+};
+$("stop").onclick = () => fetch("/stop", { method: "POST" });
+
+$("liveUrl").value = localStorage.getItem("liveUrl") || "";
+$("startLive").onclick = async () => {
+  const url = $("liveUrl").value.trim();
+  if (!url) { setStatus("Type the address the IP Webcam app shows, e.g. http://192.168.1.34:8080", true); return; }
+  localStorage.setItem("liveUrl", url);
+  const r = await fetch("/start", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: url, mode: "crowd", min_people: limit() }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { setStatus(j.error || "Could not start", true); return; }
+  if ($("sound").checked && !audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {} }
+  series = []; shownAlerts = -1; show([]); showAlerts([]);
+  $("view").textContent = "Connecting to the phone camera...";
+  setBusy(true);
+  poll();
+};
+
+function setBusy(b) {
+  busy = b;
+  $("start").disabled = b || !uploaded; $("stop").disabled = !b;
+  $("limit").disabled = b; $("startLive").disabled = b; $("liveUrl").disabled = b; $("drop").style.pointerEvents = b ? "none" : "";
+  clearInterval(polling); clearInterval(frameTimer);
+  if (b) { polling = setInterval(poll, 700); frameTimer = setInterval(loadFrame, 250); }
+}
+
+function loadFrame() {
+  const img = new Image();
+  img.onload = () => {
+    const v = $("view");
+    if (v.firstElementChild && v.firstElementChild.tagName === "IMG") v.firstElementChild.src = img.src;
+    else { v.textContent = ""; v.appendChild(img); }
+  };
+  img.src = "/frame.jpg?t=" + Date.now();
+}
+
+function show(s) {
+  series = s;
+  const L = limit(), now = s.length ? s[s.length - 1] : 0;
+  $("nNow").textContent = now;
+  $("nPeak").textContent = s.length ? Math.max(...s) : 0;
+  $("nAvg").textContent = s.length ? (s.reduce((a, b) => a + b, 0) / s.length).toFixed(1) : 0;
+  const over = s.filter(v => v >= L).length;
+  $("nOver").textContent = over + " s";
+  $("cNow").classList.toggle("alert", now >= L);
+  setAlert(now, busy && now >= L);
+  $("cOver").classList.toggle("alert", over > 0);
+  draw();
+}
+
+function draw() {
+  const c = $("chart"), dpr = window.devicePixelRatio || 1;
+  const W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const L = limit(), top = Math.max(L + 1, ...series, 4);
+  const padL = 30, padB = 18, w = W - padL - 8, h = H - padB - 8;
+  const y = v => 8 + h - (v / top) * h;
+  g.font = "11px Segoe UI"; g.fillStyle = "#6b7280"; g.strokeStyle = "#e3e6ea"; g.lineWidth = 1;
+  const step = Math.max(1, Math.ceil(top / 4));
+  for (let v = 0; v <= top; v += step) { g.beginPath(); g.moveTo(padL, y(v)); g.lineTo(W - 8, y(v)); g.stroke(); g.fillText(v, 6, y(v) + 4); }
+  const n = Math.max(series.length, 30);
+  g.fillText("0 s", padL, H - 4); g.fillText(n + " s", W - 36, H - 4);
+  g.strokeStyle = "#dc2626"; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(padL, y(L)); g.lineTo(W - 8, y(L)); g.stroke(); g.setLineDash([]);
+  if (!series.length) return;
+  const x = i => padL + (n <= 1 ? 0 : (i / (n - 1)) * w);
+  g.beginPath(); g.moveTo(x(0), y(0));
+  series.forEach((v, i) => g.lineTo(x(i), y(v)));
+  g.lineTo(x(series.length - 1), y(0)); g.closePath(); g.fillStyle = "rgba(37,99,235,.12)"; g.fill();
+  g.beginPath(); series.forEach((v, i) => i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)));
+  g.strokeStyle = "#2563eb"; g.lineWidth = 2; g.stroke();
+}
+window.onresize = draw;
+
+function showAlerts(list) {
+  if (list.length === shownAlerts) return;
+  shownAlerts = list.length;
+  if (!list.length) { $("alerts").innerHTML = '<tr class="empty"><td colspan="5">No crowd alerts yet.</td></tr>'; return; }
+  $("alerts").innerHTML = list.slice().reverse().map((a, i) =>
+    "<tr><td>" + (list.length - i) + '</td><td style="color:#dc2626;font-weight:700">' + esc(a.kind.replace("_", " ").toUpperCase()) +
+    "</td><td>" + esc(a.detail) + "</td><td>" + esc(a.time) + "</td><td>" +
+    (a.snapshot ? '<img src="' + esc(a.snapshot) + '" alt="snapshot">' : "") + "</td></tr>").join("");
+  $("alerts").querySelectorAll("img").forEach(img => img.onclick = () => { $("zoom").firstElementChild.src = img.src; $("zoom").style.display = "flex"; });
+}
+
+async function poll() {
+  let s;
+  try { s = await (await fetch("/status")).json(); } catch (_) { setStatus("Lost the server - is its window still open?", true); setBusy(false); return; }
+  if (s.mode !== "crowd") { setBusy(false); return; }
+  if (s.crowd) { show(s.crowd.series); showAlerts(s.crowd.alerts); }
+  if (s.state === "loading") setStatus("Loading the model...");
+  else if (s.state === "running" && /^(http|rtsp)/.test(s.video || "")) setStatus("LIVE: watching the crowd on the phone camera... " + (s.seconds || 0) + " s. Press Stop to end.");
+  else if (s.state === "running") setStatus("Watching the crowd... " + (s.seconds || 0) + " s");
+  else {
+    loadFrame();
+    setBusy(false);
+    setAlert(0, false);
+    const c = s.crowd || { peak: 0, avg: 0 };
+    const n = (c.alerts || []).filter(a => a.kind === "crowd_limit").length;
+    if (s.state === "finished") setStatus("Done. Peak " + c.peak + " people, average " + c.avg + ", " + n + " crowd alert" + (n === 1 ? "" : "s") + ".");
+    else if (s.state === "stopped") setStatus("Stopped. Results so far are shown.");
+    else if (s.state === "error") setStatus("Error: " + s.message, true);
+  }
+}
+
+draw();
+fetch("/status").then(r => r.json()).then(s => {
+  if (s.mode !== "crowd") return;
+  if (s.state === "loading" || s.state === "running") { uploaded = s.video; setBusy(true); poll(); }
+  else if (s.state !== "idle" && s.crowd) { show(s.crowd.series); showAlerts(s.crowd.alerts); }
+}).catch(() => {});
+</script>
+</body>
+</html>

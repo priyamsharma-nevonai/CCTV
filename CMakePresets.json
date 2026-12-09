@@ -1,0 +1,43 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows",
+      "displayName": "Windows x64 (Visual Studio 2026)",
+      "generator": "Visual Studio 18 2026",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "OpenCV_DIR": "${sourceDir}/third_party/opencv/build",
+        "ONNXRUNTIME_ROOT": "${sourceDir}/third_party/onnxruntime"
+      },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "windows-asan",
+      "inherits": "windows",
+      "displayName": "Windows x64 + AddressSanitizer",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": { "CCTV_ENABLE_ASAN": "ON" }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux / Jetson (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ONNXRUNTIME_ROOT": "${sourceDir}/third_party/onnxruntime"
+      },
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-release", "configurePreset": "windows", "configuration": "Release" },
+    { "name": "windows-asan", "configurePreset": "windows-asan", "configuration": "RelWithDebInfo" },
+    { "name": "linux-release", "configurePreset": "linux" }
+  ],
+  "testPresets": [
+    { "name": "windows", "configurePreset": "windows", "configuration": "Release", "output": { "outputOnFailure": true } }
+  ]
+}

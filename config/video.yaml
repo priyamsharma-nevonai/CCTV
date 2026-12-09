@@ -1,0 +1,41 @@
+%YAML:1.0
+---
+# Person IN / OUT counting test on a recorded video file (no camera needed).
+#   1. Copy your video into the project, e.g.  videos\test.mp4
+#   2. Put its path in "url" below (use forward slashes /).
+#   3. Run from the project folder:
+#        .\build-mingw\cctv_edge.exe --config config\video.yaml
+# The video plays at its own speed and starts again from the beginning when it ends.
+# Results: console lines + output\events-YYYYMMDD.jsonl  (type person_in / person_out).
+
+runtime:
+  preview: 1
+  preview_width: 1280
+  preview_zones: 1           # 1 = draw the counting line (pink) in the preview
+  output_dir: "output"
+  log_level: "info"
+
+models:
+  detector:
+    path: "models/detector.onnx"
+    format: "auto"
+    provider: "cuda"         # falls back to CPU automatically on this PC
+    conf: 0.35
+    classes: [ "person", "bicycle", "car", "motorcycle", "bus", "truck" ]
+
+cameras:
+  - id: "video"
+    name: "Video test"
+    source: "mobile"
+    adapter: "url"
+    url: "videos/test.mp4"   # <-- your video file (or a full path like C:/Users/you/Videos/gate.mp4)
+    analysis_fps: 15
+    enabled: 1
+    analytics: [ "line_cross" ]
+    lines:
+      # Two points, normalised 0..1 (x = left->right, y = top->bottom).
+      # A person is counted when the bottom-centre of their box (the feet) crosses the line.
+      - name: "door"
+        points: [ 0.50, 0.05,  0.50, 0.95 ]   # vertical line down the middle of the picture
+        in_direction: "left"                  # IN and OUT the wrong way round? change to "right"
+        classes: [ "person" ]                 # people only (remove this line to count vehicles too)

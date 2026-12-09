@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>People Counter</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --line:#e3e6ea; --accent:#2563eb;
+          --in:#16a34a; --out:#ea580c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 28px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; color:var(--muted); font-size:14px; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:20px; padding:20px 28px; max-width:1400px; margin:auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { main { padding:12px; } .count b { font-size:34px; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .card h2 { margin:0 0 12px; font-size:15px; }
+  #drop { border:2px dashed #c5cbd3; border-radius:8px; padding:22px 12px; text-align:center; color:var(--muted);
+          cursor:pointer; font-size:14px; }
+  #drop.over { border-color:var(--accent); background:#eef3ff; }
+  #drop b { color:var(--ink); }
+  .bar { height:6px; background:var(--line); border-radius:3px; margin-top:10px; overflow:hidden; display:none; }
+  .bar div { height:100%; width:0; background:var(--accent); }
+  label { display:block; font-size:14px; margin:14px 0 6px; }
+  select { width:100%; padding:7px; font-size:14px; border:1px solid #c5cbd3; border-radius:6px; }
+  .check { display:flex; gap:8px; align-items:center; margin-top:12px; font-size:14px; }
+  .buttons { display:flex; gap:10px; margin-top:18px; }
+  button { flex:1; padding:10px; font-size:15px; border-radius:6px; border:1px solid var(--accent);
+           background:var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--ink); border-color:#c5cbd3; }
+  button:disabled { opacity:.45; cursor:default; }
+  .counts { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; margin-bottom:16px; }
+  .count { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; text-align:center; }
+  .count span { display:block; font-size:13px; color:var(--muted); letter-spacing:.05em; }
+  .count b { display:block; font-size:44px; line-height:1.15; font-variant-numeric: tabular-nums; }
+  #nIn { color:var(--in); } #nOut { color:var(--out); }
+  #status { font-size:14px; color:var(--muted); margin-top:14px; min-height:20px; }
+  #status.err { color:#b91c1c; }
+  .view { background:#111; border-radius:10px; min-height:360px; display:flex; align-items:center; justify-content:center;
+          color:#888; font-size:14px; overflow:hidden; }
+  .view img { width:100%; display:block; }
+  .note { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>People Counter</h1>
+  <p>Upload a video, press Start, and see how many people cross the line in each direction.</p>
+  <p style="margin-top:6px"><a href="/plates" style="color:#2563eb;text-decoration:none">Plate Reader</a> &nbsp; <a href="/weapons" style="color:#2563eb;text-decoration:none">Weapon Detector</a> &nbsp; <a href="/fire" style="color:#2563eb;text-decoration:none">Fire &amp; Smoke</a> &nbsp; <a href="/crowd" style="color:#2563eb;text-decoration:none">Crowd</a></p>
+</header>
+<main>
+  <section class="card">
+    <h2>1. Video</h2>
+    <div id="drop"><b>Click to choose a video</b><br>or drop it here<br><small>mp4, avi, mkv, mov</small></div>
+    <input type="file" id="file" accept="video/*,.mkv,.avi" hidden>
+    <div class="bar" id="bar"><div></div></div>
+    <div id="fileName" class="note"></div>
+
+    <h2 style="margin-top:20px">2. What to count</h2>
+    <select id="what">
+      <option value="count">People</option>
+      <option value="vehicles">Vehicles (car, bike, bus, truck)</option>
+    </select>
+
+    <h2 style="margin-top:20px">3. Counting line</h2>
+    <select id="line">
+      <option value="vertical">Vertical, middle: they move left / right</option>
+      <option value="horizontal">Horizontal, middle: they move up / down</option>
+      <option value="config">As set in config\video.yaml</option>
+    </select>
+    <div class="check"><input type="checkbox" id="swap"><span>Swap IN and OUT</span></div>
+
+    <h2 style="margin-top:20px">or: live phone camera</h2>
+    <div class="note" style="margin-top:0">In the <b>IP Webcam</b> app tap <b>Start server</b> and type the address it shows
+      (phone and laptop on the same Wi-Fi):</div>
+    <input type="text" id="liveUrl" placeholder="http://192.168.1.34:8080"
+           style="width:100%; padding:8px; font-size:15px; border:1px solid #c5cbd3; border-radius:6px; margin-top:8px">
+    <button id="startLive" style="width:100%; margin-top:10px">Start live camera</button>
+
+    <div class="buttons">
+      <button id="start" disabled>Start</button>
+      <button id="stop" class="secondary" disabled>Stop</button>
+    </div>
+    <div id="status">Choose a video to begin.</div>
+    <p class="note">A person is counted when their feet cross the pink line. TOTAL = IN + OUT (line crossings),
+      so someone who goes in and comes back out counts twice. If IN and OUT are the wrong way round, tick
+      "Swap IN and OUT" and start again.</p>
+  </section>
+
+  <section>
+    <div class="counts">
+      <div class="count"><span>IN</span><b id="nIn">0</b></div>
+      <div class="count"><span>OUT</span><b id="nOut">0</b></div>
+      <div class="count"><span>TOTAL</span><b id="nTotal">0</b></div>
+    </div>
+    <div id="types" class="card" style="display:none; margin-bottom:16px; font-size:15px"></div>
+    <div class="view" id="view">The video with detections appears here.</div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let uploaded = null, polling = null, frameTimer = null, busy = false;
+
+function setStatus(text, err) { $("status").textContent = text; $("status").className = err ? "err" : ""; }
+
+$("drop").onclick = () => $("file").click();
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); };
+$("file").onchange = () => { if ($("file").files[0]) upload($("file").files[0]); };
+
+function upload(file) {
+  if (busy) return;
+  uploaded = null; $("start").disabled = true;
+  const bar = $("bar"), fill = bar.firstElementChild;
+  bar.style.display = "block"; fill.style.width = "0";
+  setStatus("Uploading " + file.name + " ...");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/upload");
+  xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+  xhr.upload.onprogress = e => { if (e.lengthComputable) fill.style.width = (100 * e.loaded / e.total) + "%"; };
+  xhr.onload = () => {
+    bar.style.display = "none";
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch (_) {}
+    if (xhr.status !== 200) { setStatus(r.error || "Upload failed", true); return; }
+    uploaded = r.file;
+    $("fileName").textContent = "Uploaded: " + file.name + " (" + (file.size / 1048576).toFixed(1) + " MB)";
+    $("start").disabled = false;
+    setStatus("Ready. Press Start.");
+  };
+  xhr.onerror = () => { bar.style.display = "none"; setStatus("Upload failed - is the server still running?", true); };
+  xhr.send(file);
+}
+
+$("start").onclick = async () => {
+  if (!uploaded) return;
+  const r = await fetch("/start", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ file: uploaded, mode: $("what").value, line: $("line").value, swap: $("swap").checked }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { setStatus(j.error || "Could not start", true); return; }
+  showCounts({ in: 0, out: 0, total: 0 });
+  $("view").textContent = "Loading the model...";
+  setBusy(true);
+  poll();
+};
+
+$("stop").onclick = () => fetch("/stop", { method: "POST" });
+
+$("liveUrl").value = localStorage.getItem("liveUrl") || "";
+$("startLive").onclick = async () => {
+  const url = $("liveUrl").value.trim();
+  if (!url) { setStatus("Type the address the IP Webcam app shows, e.g. http://192.168.1.34:8080", true); return; }
+  localStorage.setItem("liveUrl", url);
+  const r = await fetch("/start", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: url, mode: $("what").value, line: $("line").value, swap: $("swap").checked }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { setStatus(j.error || "Could not start", true); return; }
+  showCounts({ in: 0, out: 0, total: 0 });
+  $("view").textContent = "Connecting to the phone camera...";
+  setBusy(true);
+  poll();
+};
+
+function setBusy(b) {
+  busy = b;
+  $("start").disabled = b || !uploaded; $("stop").disabled = !b;
+  $("what").disabled = b; $("line").disabled = b; $("swap").disabled = b; $("startLive").disabled = b; $("liveUrl").disabled = b; $("drop").style.pointerEvents = b ? "none" : "";
+  clearInterval(polling); clearInterval(frameTimer);
+  if (b) { polling = setInterval(poll, 500); frameTimer = setInterval(loadFrame, 250); }
+}
+
+function showCounts(s) {
+  $("nIn").textContent = s.in; $("nOut").textContent = s.out; $("nTotal").textContent = s.total;
+  const t = s.types || {}, names = Object.keys(t), box = $("types");
+  box.style.display = (s.mode === "vehicles" || names.length) ? "" : "none";
+  box.innerHTML = names.length
+    ? "<b>Vehicles by type</b><br>" + names.map(n => n + ": IN " + t[n].in + " · OUT " + t[n].out).join("<br>")
+    : "<b>Vehicles by type</b><br>none yet";
+}
+
+// A new picture replaces the old one only once it has loaded completely: no blank flashes.
+function loadFrame() {
+  const img = new Image();
+  img.onload = () => {
+    const v = $("view");
+    if (v.firstElementChild && v.firstElementChild.tagName === "IMG") v.firstElementChild.src = img.src;
+    else { v.textContent = ""; v.appendChild(img); }
+  };
+  img.src = "/frame.jpg?t=" + Date.now();
+}
+
+async function poll() {
+  let s;
+  try { s = await (await fetch("/status")).json(); } catch (_) { setStatus("Lost the server - is its window still open?", true); setBusy(false); return; }
+  showCounts(s);
+  if (s.state === "loading") setStatus("Loading the model...");
+  else if (s.state === "running" && /^(http|rtsp)/.test(s.video || "")) setStatus("LIVE: counting from the phone camera... " + (s.seconds || 0) + " s. Press Stop to end.");
+  else if (s.state === "running") setStatus("Counting... " + (s.seconds || 0) + " s");
+  else {
+    loadFrame();
+    setBusy(false);
+    if (s.state === "finished") setStatus("Done.  IN " + s.in + "  ·  OUT " + s.out + "  ·  TOTAL " + s.total);
+    else if (s.state === "stopped") setStatus("Stopped. Counts so far are shown above.");
+    else if (s.state === "error") setStatus("Error: " + s.message, true);
+  }
+}
+
+// Page reloaded while a video is being counted: pick it up again.
+fetch("/status").then(r => r.json()).then(s => {
+  if (s.mode === "plates") return;
+  if (s.mode === "vehicles" || s.mode === "count") $("what").value = s.mode;
+  if (s.state === "loading" || s.state === "running") { uploaded = s.video; setBusy(true); poll(); }
+  else if (s.state !== "idle") showCounts(s);
+}).catch(() => {});
+</script>
+</body>
+</html>

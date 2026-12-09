@@ -1,0 +1,5 @@
+# Only for exporting / fine-tuning models. The runtime itself is pure C++.
+rfdetr
+onnx
+onnxruntime
+# ultralytics   # optional, AGPL-3.0 – only if you accept the licence or hold an enterprise licence

@@ -1,0 +1,31 @@
+%YAML:1.0
+---
+# Laptop webcam at full resolution (1280x720) for longer-distance face recognition.
+# The webcam is read through the cctv_cam relay; start both with:
+#   .\scripts\run_laptop_hd.ps1
+# Face recognition settings are in config\face.yaml.
+
+runtime:
+  preview: 1
+  preview_width: 1280
+  preview_zones: 0
+  output_dir: "output"
+  log_level: "info"
+
+models:
+  detector:
+    path: "models/detector.onnx"
+    format: "auto"
+    provider: "cuda"         # falls back to CPU automatically on this PC
+    conf: 0.35
+    classes: [ "person", "bicycle", "car", "motorcycle", "bus", "truck" ]
+
+cameras:
+  - id: "laptop"
+    name: "Laptop webcam HD"
+    source: "mobile"
+    adapter: "url"
+    url: "http://127.0.0.1:8090/video"   # served by cctv_cam.exe on this PC
+    analysis_fps: 24
+    enabled: 1
+    analytics: [ ]

@@ -1,0 +1,27 @@
+%YAML:1.0
+---
+# Number-plate text reader (OCR).
+# Try it on a picture cropped to a plate:
+#   .\build-mingw\cctv_plate.exe read my_plate.jpg
+
+enabled: 1
+model: "models/plate_ocr.onnx"                       # converted from plate_ocr.tflite
+charset: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"      # model classes 1-36; class 0 means "nothing here"
+rgb: 1                    # 1 = feed the picture as RGB (how such models are normally trained); 0 = BGR
+min_conf: 0.6             # weakest character must be at least this sure, else the text is "not sure"
+min_chars: 4              # shorter texts are not accepted as a plate
+threads: 1                # CPU threads for one read
+
+# --- live camera: find the plate, then read it ---------------------------------------
+# Plate detector: YOLOv9-t "license plates end2end" (384x384) from the open-image-models
+# project (github.com/ankandrew/open-image-models).
+detector_model: "models/plate_detector.onnx"
+cameras: []               # camera ids to run on; empty = all cameras
+fps: 4                    # plate passes per second per camera
+det_conf: 0.45            # plate detector confidence
+min_plate_px: 60          # narrower plates are boxed but not read (too few pixels per character)
+max_vehicles: 4           # vehicles looked at per pass (largest first)
+full_frame: 1             # also look for plates outside vehicle boxes (close-up, vehicle not detected)
+min_reads: 2              # the same text must be read this many times before it is shown / reported
+cooldown_s: 60            # the same plate is not reported again within this time
+severity: "info"

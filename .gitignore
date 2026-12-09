@@ -1,0 +1,11 @@
+build/
+build-*/
+third_party/
+models/*.onnx
+models/*.pt
+trt_cache/
+output/
+__pycache__/
+.venv/
+*.user
+.vs/

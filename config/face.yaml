@@ -1,0 +1,84 @@
+%YAML:1.0
+---
+# =============================================================================
+# Face detection + recognition (YuNet + SFace, runs on the CPU through OpenCV).
+# Delete this file or set enabled: 0 and the app runs exactly as it did before.
+#
+# Enrol people by putting photos in   faces/<Person Name>/anything.jpg
+# (2-5 clear, front-facing photos each), or with:
+#   .\build\Release\cctv_face.exe enroll "Person Name" 0        (0 = laptop webcam)
+# Restart cctv_edge after changing the gallery.
+# =============================================================================
+
+enabled: 1
+
+detector_model: "models/face_detection_yunet_2023mar.onnx"
+recognizer_model: "models/face_recognition_sface_2021dec.onnx"
+gallery_dir: "faces"
+
+# Camera ids (from cameras.yaml) to run on. Empty = every enabled camera.
+cameras: []
+
+fps: 5                    # face passes per second per camera (CPU cost scales with this)
+detect_width: 1280        # detection runs on the frame resized to this width (bigger = farther faces, more CPU)
+detect_upscale: 2         # a small frame (640 px webcam) may be enlarged up to this factor to reach detect_width
+det_conf: 0.7             # face detector confidence
+min_face_px: 18          # faces smaller than this are boxed but not recognised (too blurry to trust)
+
+# Far-away faces (narrower than small_face_px) have few pixels, so they must score higher
+# and agree on more looks before AUTHORIZED / UNAUTHORIZED is shown.
+small_face_px: 40
+small_face_extra: 0.04    # added to match_threshold for a far face
+small_face_extra_hits: 2  # added to min_hits / unknown_hits for a far face
+
+match_threshold: 0.45     # similarity needed for a name. Measured here: registered people 0.47-0.87, strangers up to 0.40.
+                          # Raise (0.50) if strangers still get names,
+                          # lower (0.40) if registered people get no name. Turned heads need a little more.
+unknown_threshold: 0.28   # below this the face counts as a stranger. Between this and match_threshold the
+                          # result is "not sure": it shows no label and waits for a better view
+match_margin: 0.08        # the best person must beat the second-best by this much, else "not sure"
+max_yaw: 2.5              # ignore faces turned further sideways than this (0 = frontal, 0.6 = three-quarter, 1+ = profile)
+
+# Side views (head turned side_yaw or more) are recognised too, against the side-view photos
+# of each person, but must score a little higher and agree on more looks.
+side_yaw: 0.5
+side_extra: 0.05          # added to match_threshold for a turned face
+side_extra_hits: 2        # added to min_hits / unknown_hits for a turned face
+
+# Far people: the head area of each small person box gets a second, enlarged look for a face.
+zoom_person_frac: 0.5     # person boxes lower than this share of the frame height (0 = off)
+zoom_max_persons: 4       # per pass
+
+# A person followed this long whose face never matched a registered one (too far, turned
+# away, back to the camera) is shown as UNAUTHORIZED in the preview. No event is raised for it.
+unverified_unauthorized: 1
+unverified_after_s: 1.2
+
+# Speed of the decision.
+fast_fps: 10              # looks per second while somebody in view is still undecided (then back to fps)
+clear_margin: 0.12        # a score this far above the bar / below unknown_threshold counts as two looks
+
+# Steady labels.
+# Two thresholds: match_threshold to GAIN a name, match_threshold - keep_margin to KEEP it.
+keep_margin: 0.10
+demote_misses: 5          # clear non-matches in a row before a confirmed name is dropped
+# Camera movement: when the whole picture changes between two looks by more than motion_diff
+# (mean grey difference, 0-255; 0 = off), frames are blurred. Matches still count, but
+# "does not match" is ignored until the picture has been steady for motion_settle_s.
+motion_diff: 8
+motion_settle_s: 0.8
+verify_grace_s: 1.5       # a name carried over by position must be confirmed by the face within this time, else it is withdrawn
+label_hold_s: 5         # AUTHORIZED stays this long after the last matching look (stops label flicker)
+hold_tracked_s: 20      # a tracked person keeps the label this long while the face is too small / hidden to re-check
+flip_fusion: 1            # 1 = also use the mirrored face (more stable, about 2x recognition cost)
+smoothing: 0.6            # 0-0.9: average each person's result over recent passes (0 = off)
+min_hits: 3               # matching passes before a name is confirmed
+unknown_hits: 6           # clearly-stranger passes before a face is confirmed unknown
+recheck_s: 0.6              # re-verify an already named person this often
+max_faces_per_frame: 6    # recognise at most this many faces per pass (largest first)
+
+# Events (written to output/events-YYYYMMDD.jsonl with a snapshot, like the others)
+recognized_cooldown_s: 60 # face_recognized: once per person per camera in this time
+unknown_events: 1         # 1 = raise unknown_face for faces not in the gallery
+unknown_severity: "info"  # info | high | critical   (high/critical also save a video clip)
+unknown_cooldown_s: 30    # unknown_face: at most once per camera in this time
